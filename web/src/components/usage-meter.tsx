@@ -1,10 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gauge } from "lucide-react";
+import { Gauge, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 type Usage = { window5h: { tokens: number }; window7d: { tokens: number } };
+type LimitWindow = { utilization: number; resetsAt: number | null; status: string };
+type Limits = { fiveHour: LimitWindow | null; sevenDay: LimitWindow | null; checkedAt: number };
+
+const LIMITS_KEY = "career-ops:plan-limits";
+
+function resetLabel(resetsAt: number | null): string {
+  if (!resetsAt) return "";
+  const d = new Date(resetsAt * 1000);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return ` · resets ${sameDay ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { weekday: "short", hour: "numeric" })}`;
+}
 
 // Soft total-activity budgets, including Claude cache reads. Persisted
 // `career-ops:usage-budget` values remain authoritative, so users who calibrated
@@ -26,6 +37,27 @@ export function UsageMeter() {
   const [data, setData] = useState<Usage | null>(null);
   const [cli, setCli] = useState<string | null>(null);
   const [budget, setBudget] = useState(DEFAULT_BUDGET);
+  const [limits, setLimits] = useState<Limits | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [limitsError, setLimitsError] = useState<string | null>(null);
+
+  // Real plan limits come from Claude Code itself (/api/usage/limits) and only
+  // on demand: each refresh starts a tiny `claude -p` call. Kept in this browser.
+  const refreshLimits = async () => {
+    setRefreshing(true);
+    setLimitsError(null);
+    try {
+      const r = await fetch("/api/usage/limits", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Couldn't read plan limits");
+      setLimits(d);
+      try { localStorage.setItem(LIMITS_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+    } catch (e) {
+      setLimitsError(e instanceof Error ? e.message : "Couldn't read plan limits");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -33,6 +65,8 @@ export function UsageMeter() {
       setCli(cfg ? JSON.parse(cfg).cliId || null : null);
       const b = localStorage.getItem("career-ops:usage-budget");
       if (b) setBudget({ ...DEFAULT_BUDGET, ...JSON.parse(b) });
+      const l = localStorage.getItem(LIMITS_KEY);
+      if (l) setLimits(JSON.parse(l));
     } catch {
       /* ignore */
     }
@@ -57,28 +91,49 @@ export function UsageMeter() {
 
   // The usage source is Claude's local logs; only meaningful when Claude is the CLI.
   if (cli && cli !== "claude") return null;
-  if (!data) return null;
+  if (!data && !limits) return null;
 
-  const rows = [
-    { label: "5h", tokens: data.window5h?.tokens ?? 0, budget: budget.w5 },
-    { label: "7d", tokens: data.window7d?.tokens ?? 0, budget: budget.w7 },
-  ];
+  // Real plan utilization when it has been refreshed; otherwise the local
+  // token-activity estimate against the soft budget.
+  const rows = limits
+    ? [
+        { label: "5h", w: limits.fiveHour },
+        { label: "7d", w: limits.sevenDay },
+      ].map(({ label, w }) => {
+        const pct = Math.round((w?.utilization ?? 0) * 100);
+        return { label, pct, text: w ? `${pct}% used` : "—", title: w ? `${pct}% of your ${label} plan limit used${resetLabel(w.resetsAt)}` : "Not reported" };
+      })
+    : [
+        { label: "5h", tokens: data?.window5h?.tokens ?? 0, budget: budget.w5 },
+        { label: "7d", tokens: data?.window7d?.tokens ?? 0, budget: budget.w7 },
+      ].map((r) => {
+        const pct = Math.min(100, Math.round((r.tokens / r.budget) * 100));
+        return { label: r.label, pct, text: `${fmt(r.tokens)} · ${pct}%`, title: `${r.tokens.toLocaleString()} tokens in the last ${r.label} (local estimate — refresh for real limits)` };
+      });
 
   return (
     <div className="border-t border-border pt-3">
       <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
         <Gauge className="size-3" /> Usage
+        <button
+          type="button"
+          onClick={refreshLimits}
+          disabled={refreshing}
+          title="Check real plan limits with Claude Code"
+          aria-label="Refresh usage limits"
+          className="ml-auto rounded p-0.5 text-faint transition-colors hover:text-foreground disabled:opacity-50"
+        >
+          <RefreshCw className={cn("size-3", refreshing && "motion-safe:animate-spin")} />
+        </button>
       </div>
       <div className="space-y-2 px-1">
         {rows.map((r) => {
-          const pct = Math.min(100, Math.round((r.tokens / r.budget) * 100));
+          const pct = r.pct;
           return (
-            <div key={r.label} title={`${r.tokens.toLocaleString()} tokens in the last ${r.label}`}>
+            <div key={r.label} title={r.title}>
               <div className="flex items-center justify-between text-[10px] text-faint">
                 <span>{r.label}</span>
-                <span className="tabular-nums">
-                  {fmt(r.tokens)} · {pct}%
-                </span>
+                <span className="tabular-nums">{r.text}</span>
               </div>
               <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-surface-hover">
                 <div
@@ -89,6 +144,9 @@ export function UsageMeter() {
             </div>
           );
         })}
+        <p className="text-[10px] text-faint" role="status">
+          {limitsError ?? (limits ? `Plan limits · checked ${new Date(limits.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Local estimate · refresh for real limits")}
+        </p>
       </div>
     </div>
   );

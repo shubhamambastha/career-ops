@@ -120,6 +120,14 @@ export function ReportView({
           {app && <StatusSelect n={id} current={app.status} />}
           <GeneratePdfButton n={id} company={app?.company || meta?.title || id} pdfReady={pdfReady} />
           {app && report && <CoverDraftButton n={id} company={companyName} />}
+          {report && (
+            <Link
+              href={`/studio?report=${encodeURIComponent(id)}&mode=interview-prep`}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-medium text-muted transition-colors hover:border-brand/40 hover:text-brand-text max-sm:min-h-[44px]"
+            >
+              More AI actions
+            </Link>
+          )}
           {applyHref && (
             <Link
               href={applyHref}

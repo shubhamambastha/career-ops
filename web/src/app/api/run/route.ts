@@ -18,6 +18,7 @@ import { createReportEnvelopeFilter } from "@/lib/report-envelope.mjs";
 import { persistEvaluation, evaluateRunOutcome, evaluationOutcomeEvent } from "@/lib/report-persist.mjs";
 import { buildPrompt, isShellSafeCompanyName } from "@/lib/run-prompts.mjs";
 import { parseCoverRequest } from "@/lib/cover-brief.mjs";
+import { careerModeFile, parseModeRequest } from "@/lib/career-modes.mjs";
 import { capabilitiesFor } from "@/lib/worker-capabilities.mjs";
 import { fencingReport, isCliAllowedForCapabilities } from "@/lib/cli-fencing.mjs";
 import { claudeCliArgs } from "@/lib/claude-invocation.mjs";
@@ -38,6 +39,13 @@ export async function POST(req: Request) {
   const { kind = "evaluate", input, cliId: requestedCliId, brief } = body;
   const evaluation = kind === "evaluate" ? parseEvaluationOptions(body.evaluationSections) : undefined;
   if (evaluation && !evaluation.ok) return Response.json({ error: evaluation.error }, { status: 400 });
+  // "mode" runs any other career-ops mode draft-only; its {mode, text, report} rides in `brief`.
+  const modeRequest = kind === "mode" ? parseModeRequest(brief) : undefined;
+  if (modeRequest && !modeRequest.ok) return Response.json({ error: modeRequest.error }, { status: 400 });
+  const modeReportFile = modeRequest?.ok && modeRequest.report ? findReportFile(modeRequest.report) : null;
+  if (modeRequest?.ok && modeRequest.report && !modeReportFile) {
+    return Response.json({ error: `No report #${modeRequest.report} found.` }, { status: 400 });
+  }
   if (!input || !requestedCliId) {
     return new Response(JSON.stringify({ error: "input and cliId required" }), { status: 400 });
   }
@@ -67,7 +75,7 @@ export async function POST(req: Request) {
   // run never opens, and would have missed a market dir with no evaluation mode.
   const lang = readLanguageConfig();
   const needsScript: Record<string, string> = { evaluate: lang.evalModeFile, "fix-portal": "verify-portals.mjs", pdf: "generate-pdf.mjs", cover: "modes/cover.md" };
-  const required = needsScript[kind];
+  const required = modeRequest?.ok ? careerModeFile(modeRequest.mode.id) : needsScript[kind];
   // Scripts and system modes live in the code checkout, which on a split-layout
   // install is not the data root (cv.md, reports/ and output stay under that).
   const codeRoot = resolveCodeRoot(process.cwd(), process.env);
@@ -118,7 +126,7 @@ export async function POST(req: Request) {
 
   // An A–F score is meaningless without a CV to score against — the CLI would
   // hallucinate a fit narrative and still emit a VERDICT. Require cv.md first.
-  if ((kind === "evaluate" || kind === "pdf" || kind === "cover") && !fs.existsSync(path.join(careerOpsRoot(), "cv.md"))) {
+  if ((kind === "evaluate" || kind === "pdf" || kind === "cover" || kind === "mode") && !fs.existsSync(path.join(careerOpsRoot(), "cv.md"))) {
     return new Response(
       JSON.stringify({ error: "Add your CV first so I can score this against you — drop it on the home page." }),
       { status: 400, headers: { "Content-Type": "application/json" } },
@@ -190,8 +198,12 @@ export async function POST(req: Request) {
     userTemplatesDir,
     // The worker's cwd is the data root; modes, templates and scripts live in the checkout.
     codeRoot,
-    reportFile: pdfPaths?.reportFile ?? (coverRequest?.ok ? coverRequest.reportFile : undefined),
+    reportFile:
+      pdfPaths?.reportFile ??
+      (coverRequest?.ok ? coverRequest.reportFile : undefined) ??
+      (modeReportFile ? path.relative(careerOpsRoot(), modeReportFile).split(path.sep).join("/") : undefined),
     coverBrief: coverRequest?.ok ? coverRequest.brief : undefined,
+    modeRequest: modeRequest?.ok ? modeRequest : undefined,
     profile: profileRef(careerOpsRoot()),
     evaluationInstructions,
   });

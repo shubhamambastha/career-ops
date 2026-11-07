@@ -13,6 +13,7 @@ import { CV_ENVELOPE_INSTRUCTION } from "./cv-envelope.mjs";
 import { REPORT_ENVELOPE_INSTRUCTION } from "./report-envelope.mjs";
 import { EVALUATION_GATE_INSTRUCTION } from "./evaluation-gate.mjs";
 import { COVER_TONES } from "./cover-brief.mjs";
+import { buildModePrompt, careerModeFile } from "./career-modes.mjs";
 import { DEFAULT_PROFILE_REF, profileNote } from "./core/profile-path.mjs";
 
 /**
@@ -183,7 +184,7 @@ function templateFile(value, codeRoot, userTemplatesDir) {
   return template.inDataRoot ? JSON.stringify(template.path) : fromCheckout(template.path, codeRoot);
 }
 
-export function buildPrompt({ kind, input, memory, today, postedAt, lang, cvTemplate, userTemplatesDir, codeRoot, reportFile, coverBrief, profile = DEFAULT_PROFILE_REF, evaluationInstructions = /** @type {string | null} */ (null) }) {
+export function buildPrompt({ kind, input, memory, today, postedAt, lang, cvTemplate, userTemplatesDir, codeRoot, reportFile, coverBrief, modeRequest, profile = DEFAULT_PROFILE_REF, evaluationInstructions = /** @type {string | null} */ (null) }) {
   const profileLine = profileNote(profile);
   // AGENTS.md's "Output Language vs Market Modes" composition rule. The CLI
   // picks this up by reading AGENTS.md interactively; a one-shot headless
@@ -230,6 +231,18 @@ export function buildPrompt({ kind, input, memory, today, postedAt, lang, cvTemp
 End with EXACTLY one final line: VERDICT: {0-5 signal strength}/5 — {why it helps their search, ≤12 words}
 
 Target: ${input}`;
+  }
+  if (kind === "mode") {
+    const file = careerModeFile(modeRequest.mode.id);
+    return buildModePrompt({
+      mode: modeRequest.mode,
+      modeFile: file ? fromCheckout(file, codeRoot) : null,
+      reportFile: reportFile ?? null,
+      text: modeRequest.text,
+      today,
+      profileLine,
+      mem,
+    });
   }
   if (kind === "pdf") {
     // The agent tailors content only — it neither renders the PDF nor saves it.
