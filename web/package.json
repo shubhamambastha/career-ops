@@ -9,7 +9,8 @@
     "start": "node server.mjs start",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test \"tests/**/*.test.mjs\"",
-    "test:browser": "node tests/browser-suites.mjs"
+    "test:browser": "node tests/browser-suites.mjs",
+    "gateway": "node gateway.mjs start"
   },
   "engines": {
     "node": "^22.19.0 || >=23.4.0"
