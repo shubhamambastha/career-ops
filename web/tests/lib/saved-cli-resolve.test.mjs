@@ -233,7 +233,8 @@ test("a run distinguishes no installation, an unresolved choice and failed detec
   const second = { id: "codex", installed: true };
   for (const [input, expected] of [
     [{ clis: [{ id: "claude", installed: false }] }, "missing"],
-    [{ clis: [first, second] }, "choose"],
+    // A stale saved id with two installed is ambiguous; no id at all runs Config's default.
+    [{ saved: "gone-cli", clis: [first, second] }, "choose"],
     [{ fetchThrows: true }, "unreachable"],
     [{ httpError: true }, "unreachable"],
     [{ clis: [null] }, "unreachable"],
@@ -243,6 +244,12 @@ test("a run distinguishes no installation, an unresolved choice and failed detec
     assert.equal(await resolveCliId(undefined, reason => reasons.push(reason)), null);
     assert.deepEqual(reasons, [expected]);
   }
+});
+
+test("a never-chosen CLI with two installed runs Config's default and saves it", async () => {
+  const store = stubEnv({ clis: [{ id: "claude", installed: true }, { id: "codex", installed: true }] });
+  assert.equal(await resolveCliId(), "claude");
+  assert.equal(savedCliId(store), "claude");
 });
 
 test("a usable CLI does not prompt for installation or selection", async () => {

@@ -1,4 +1,4 @@
-import { keepIfInstalled, pickSoleInstalled } from "./cli-pick.mjs";
+import { keepIfInstalled, pickDefaultInstalled, pickSoleInstalled } from "./cli-pick.mjs";
 import { CONFIG_KEY, writeConfig } from "./config-events.mjs";
 
 export { CONFIG_KEY } from "./config-events.mjs";
@@ -85,7 +85,10 @@ export async function resolveCliId(
     return saved;
   }
   if (keepIfInstalled(saved, clis)) return saved;
-  const fallback = keepIfInstalled(remembered, clis) || pickSoleInstalled(clis);
+  // Never chosen (new profile/browser): Config's default, as the server does.
+  const fallback = saved
+    ? keepIfInstalled(remembered, clis) || pickSoleInstalled(clis)
+    : pickDefaultInstalled(clis, remembered);
   // The lookup awaited /api/clis: a Config save made meanwhile is newer than
   // this pick, so it is kept rather than overwritten.
   if (fallback && readSavedCliId() === saved) persistCliId(fallback);

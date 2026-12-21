@@ -54,7 +54,11 @@ export function keepIfInstalled(id, clis) {
 export function pickUsableCli(id, clis, remembered = null) {
   const kept = keepIfInstalled(id, clis);
   if (kept) return { id: kept, substitutedFrom: null };
-  const fallback = keepIfInstalled(remembered, clis) || pickSoleInstalled(clis);
+  // No id at all = never chosen (a new profile or browser): run the CLI Config
+  // shows as the default, rather than refusing while 2+ are installed.
+  const fallback = id
+    ? keepIfInstalled(remembered, clis) || pickSoleInstalled(clis)
+    : pickDefaultInstalled(clis, remembered);
   return fallback ? { id: fallback, substitutedFrom: id || null } : { id: null, substitutedFrom: null };
 }
 

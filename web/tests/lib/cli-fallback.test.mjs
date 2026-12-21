@@ -93,3 +93,8 @@ test("cv/ingest/route.ts resolves the CLI once before extracting a PDF or checki
   assert.ok(unavailable < pdfCheck && unavailable < wordCheck, "the unavailable CLI error must come before extraction or capability checks");
   assert.doesNotMatch(src, /\?\.spec\.id \?\? cliId/, "the PDF check must not fall back to the stale id");
 });
+
+test("an empty id (never chosen) runs Config's default even with two installed", () => {
+  assert.deepEqual(pickUsableCli("", clis("claude", "codex")), { id: "claude", substitutedFrom: null });
+  assert.deepEqual(pickUsableCli("", clis("claude", "codex"), "codex"), { id: "codex", substitutedFrom: null });
+});
