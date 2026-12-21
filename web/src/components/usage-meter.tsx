@@ -3,8 +3,12 @@
 import { useEffect, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useT } from "@/components/i18n-provider";
+import { intlLocale, type T } from "@/lib/i18n";
 
-type Usage = { window5h: { tokens: number }; window7d: { tokens: number } };
+type PlanRow = { label: string; percent: number; resets: string | null };
+type Usage = { window5h: { tokens: number }; window7d: { tokens: number }; plan?: { rows: PlanRow[] } | null };
+// Fork: on-demand plan limits from /api/usage/limits (a tiny `claude -p` call).
 type LimitWindow = { utilization: number; resetsAt: number | null; status: string };
 type Limits = { fiveHour: LimitWindow | null; sevenDay: LimitWindow | null; checkedAt: number };
 
@@ -15,6 +19,16 @@ function resetLabel(resetsAt: number | null): string {
   const d = new Date(resetsAt * 1000);
   const sameDay = d.toDateString() === new Date().toDateString();
   return ` · resets ${sameDay ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { weekday: "short", hour: "numeric" })}`;
+}
+
+// "Current session" -> "Session", "Current week (all models)" -> "Week",
+// "Current week (Fable)" -> "Week · Fable".
+function planLabel(t: T, label: string): string {
+  const m = label.replace(/^Current\s+/i, "").match(/^(\w+)\s*(?:\((.*)\))?$/);
+  if (!m) return label;
+  const rawHead = m[1][0].toUpperCase() + m[1].slice(1);
+  const head = rawHead === "Session" ? t("Session") : rawHead === "Week" ? t("Week") : rawHead;
+  return m[2] && !/^all models$/i.test(m[2]) ? `${head} · ${m[2]}` : head;
 }
 
 // Soft total-activity budgets, including Claude cache reads. Persisted
@@ -34,6 +48,7 @@ function tone(pct: number): string {
 }
 
 export function UsageMeter() {
+  const t = useT();
   const [data, setData] = useState<Usage | null>(null);
   const [cli, setCli] = useState<string | null>(null);
   const [budget, setBudget] = useState(DEFAULT_BUDGET);
@@ -41,8 +56,6 @@ export function UsageMeter() {
   const [refreshing, setRefreshing] = useState(false);
   const [limitsError, setLimitsError] = useState<string | null>(null);
 
-  // Real plan limits come from Claude Code itself (/api/usage/limits) and only
-  // on demand: each refresh starts a tiny `claude -p` call. Kept in this browser.
   const refreshLimits = async () => {
     setRefreshing(true);
     setLimitsError(null);
@@ -93,28 +106,50 @@ export function UsageMeter() {
   if (cli && cli !== "claude") return null;
   if (!data && !limits) return null;
 
-  // Real plan utilization when it has been refreshed; otherwise the local
-  // token-activity estimate against the soft budget.
+  // Real plan limits when the Claude CLI answered; otherwise the token estimate.
+  // A manual refresh (fork) wins over both.
+  const planRows = data?.plan?.rows ?? [];
+  const tokens5h = data?.window5h?.tokens ?? 0;
+  const tokens7d = data?.window7d?.tokens ?? 0;
+  // A zero estimate still paints a 2% bar. Hide it until a plan or any tokens exist.
+  if (!limits && planRows.length === 0 && tokens5h === 0 && tokens7d === 0) return null;
   const rows = limits
     ? [
-        { label: "5h", w: limits.fiveHour },
-        { label: "7d", w: limits.sevenDay },
+        { label: t("5h"), w: limits.fiveHour },
+        { label: t("7d"), w: limits.sevenDay },
       ].map(({ label, w }) => {
         const pct = Math.round((w?.utilization ?? 0) * 100);
-        return { label, pct, text: w ? `${pct}% used` : "—", title: w ? `${pct}% of your ${label} plan limit used${resetLabel(w.resetsAt)}` : "Not reported" };
+        return { label, pct, text: w ? `${pct}%` : "—", title: w ? `${pct}% of your ${label} plan limit used${resetLabel(w.resetsAt)}` : "Not reported" };
       })
+    : planRows.length
+    ? planRows.map((r) => ({
+        label: planLabel(t, r.label),
+        pct: Math.min(100, Math.round(r.percent)),
+        text: `${Math.round(r.percent)}%`,
+        title: r.resets
+          ? t("{percent}% of your plan limit used, resets {resets}", { percent: r.percent, resets: r.resets })
+          : t("{percent}% of your plan limit used", { percent: r.percent }),
+      }))
     : [
-        { label: "5h", tokens: data?.window5h?.tokens ?? 0, budget: budget.w5 },
-        { label: "7d", tokens: data?.window7d?.tokens ?? 0, budget: budget.w7 },
+        { label: t("5h"), tokens: tokens5h, budget: budget.w5 },
+        { label: t("7d"), tokens: tokens7d, budget: budget.w7 },
       ].map((r) => {
         const pct = Math.min(100, Math.round((r.tokens / r.budget) * 100));
-        return { label: r.label, pct, text: `${fmt(r.tokens)} · ${pct}%`, title: `${r.tokens.toLocaleString()} tokens in the last ${r.label} (local estimate — refresh for real limits)` };
+        return {
+          label: r.label,
+          pct,
+          text: `${fmt(r.tokens)} · ${pct}%`,
+          title: t("{tokens} tokens in the last {window} (estimate; plan limits are unavailable)", {
+            tokens: r.tokens.toLocaleString(intlLocale(t.locale)),
+            window: r.label,
+          }),
+        };
       });
 
   return (
     <div className="border-t border-border pt-3">
       <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
-        <Gauge className="size-3" /> Usage
+        <Gauge className="size-3" /> {t("Usage")}
         <button
           type="button"
           onClick={refreshLimits}
@@ -127,26 +162,25 @@ export function UsageMeter() {
         </button>
       </div>
       <div className="space-y-2 px-1">
-        {rows.map((r) => {
-          const pct = r.pct;
-          return (
-            <div key={r.label} title={r.title}>
-              <div className="flex items-center justify-between text-[10px] text-faint">
-                <span>{r.label}</span>
-                <span className="tabular-nums">{r.text}</span>
-              </div>
-              <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-surface-hover">
-                <div
-                  className={cn("h-full rounded-full transition-all", tone(pct))}
-                  style={{ width: `${Math.max(pct, 2)}%` }}
-                />
-              </div>
+        {rows.map((r) => (
+          <div key={r.label} title={r.title}>
+            <div className="flex items-center justify-between text-[10px] text-faint">
+              <span>{r.label}</span>
+              <span className="tabular-nums">{r.text}</span>
             </div>
-          );
-        })}
-        <p className="text-[10px] text-faint" role="status">
-          {limitsError ?? (limits ? `Plan limits · checked ${new Date(limits.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Local estimate · refresh for real limits")}
-        </p>
+            <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-surface-hover">
+              <div
+                className={cn("h-full rounded-full transition-all", tone(r.pct))}
+                style={{ width: `${Math.max(r.pct, 2)}%` }}
+              />
+            </div>
+          </div>
+        ))}
+        {(limits || limitsError) && (
+          <p className="text-[10px] text-faint" role="status">
+            {limitsError ?? `Plan limits · checked ${new Date(limits!.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}
+          </p>
+        )}
       </div>
     </div>
   );

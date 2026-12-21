@@ -1,6 +1,7 @@
 import os from "node:os";
 import { resolveCliOrFallback } from "@/lib/clis";
 import { spawnHeadlessCli } from "@/lib/spawn-cli.mjs";
+import { spillOversizedPrompt } from "@/lib/oversized-prompt.mjs";
 import { scopeFrom } from "@/lib/claude-invocation.mjs";
 import { CAPS } from "@/lib/worker-capabilities.mjs";
 import { parseRateLimitLine, type ClaudeLimits } from "@/lib/claude-limits.mjs";
@@ -19,18 +20,23 @@ export async function POST() {
   if (!resolved || resolved.spec.id !== "claude") {
     return Response.json({ error: "Claude Code isn't installed, so plan limits can't be read." }, { status: 404 });
   }
-  const args = [
-    "-p", "ok",
+  const buildArgs = (prompt: string) => [
+    "-p", prompt,
     "--output-format", "stream-json", "--verbose",
     "--model", "haiku",
     "--strict-mcp-config",
     "--allowedTools", SCOPE.allowed,
     "--disallowedTools", SCOPE.disallowed,
   ];
+  const fencing = { cliId: "claude", capabilities: CAPS.localReadOnly };
   let child;
+  let spill: ReturnType<typeof spillOversizedPrompt> | undefined;
   try {
-    child = spawnHeadlessCli(resolved.binPath, args, { cwd: os.tmpdir(), env: process.env }, { cliId: "claude", capabilities: CAPS.localReadOnly });
+    // The prompt is one word, so this never spills; upstream requires every CLI route to go through it.
+    spill = spillOversizedPrompt({ prompt: "ok", buildArgs, binPath: resolved.binPath, fencing, root: os.tmpdir() });
+    child = spawnHeadlessCli(resolved.binPath, spill.args, { cwd: os.tmpdir(), env: process.env }, fencing);
   } catch (e) {
+    spill?.cleanup?.();
     return Response.json({ error: e instanceof Error ? e.message : "failed to start Claude Code" }, { status: 500 });
   }
   child.stdout.setEncoding("utf8");
@@ -55,6 +61,7 @@ export async function POST() {
     child.on("error", () => done(null));
     child.on("close", () => done(parseRateLimitLine(buf.trim())));
   });
+  spill?.cleanup?.();
 
   if (!limits) {
     return Response.json({ error: "Claude Code didn't report plan limits. Is it signed in with a Claude subscription?" }, { status: 502 });
