@@ -323,3 +323,6 @@ buildlist-*.yml.progress.json
 # Multi-user gateway: accounts and per-user data roots (web/gateway.mjs)
 /users/
 .venv-jobspy/
+
+# This fork commits its own path declarations, so CI can read them
+!config/local-paths.txt
