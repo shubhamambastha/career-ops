@@ -8,6 +8,7 @@ import { I18nProvider } from "@/components/i18n-provider";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { FontApplier } from "@/components/font-applier";
 import { readFollowupsEnabled } from "@/lib/followups-server";
+import { profileStorageScript } from "@/lib/profile-storage.mjs";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,6 +49,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   const followupsEnabled = readFollowupsEnabled();
   const locale = await getLocale();
+  const user = process.env.CAREER_OPS_GATEWAY_USER || undefined; // set by gateway.mjs
   return (
     <html
       lang={locale}
@@ -55,12 +57,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       className={`${inter.variable} ${instrumentSerif.variable} ${instrumentSerifItalic.variable}`}
     >
       <body className="font-sans antialiased">
+        {user && <script dangerouslySetInnerHTML={{ __html: profileStorageScript(user) }} />}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <RouteProgressHost />
         <FontApplier />
         <I18nProvider initialLocale={locale}>
           <ThemeProvider>
-            <AppShell followupsEnabled={followupsEnabled}>{children}</AppShell>
+            <AppShell followupsEnabled={followupsEnabled} user={user}>{children}</AppShell>
           </ThemeProvider>
         </I18nProvider>
       </body>

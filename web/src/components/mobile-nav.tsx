@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CoMark } from "@/components/co-mark";
+import { AccountMenu } from "@/components/account-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { WorkerPills } from "@/components/jobs/worker-pills";
@@ -82,7 +83,7 @@ const STYLE = `
 @media print{.co-mnav,.co-mscrim,.co-mdrawer{display:none}}
 `;
 
-export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
+export function MobileNav({ followupsEnabled, user }: { followupsEnabled: boolean; user?: string }) {
   const pathname = usePathname();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -208,6 +209,8 @@ export function MobileNav({ followupsEnabled }: { followupsEnabled: boolean }) {
             <X className="size-5" />
           </button>
         </div>
+
+        {user && <div className="mb-2 px-3"><AccountMenu user={user} /></div>}
 
         <nav className="flex flex-col gap-1 px-3">
           {visibleNavItems(followupsEnabled).map(({ href, label, icon: Icon, chip }) => {

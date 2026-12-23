@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { CoMark } from "@/components/co-mark";
 import { AssistantConsole } from "@/components/assistant-console";
 import { MobileNav, translateNavChip, translateNavLabel } from "@/components/mobile-nav";
+import { AccountMenu } from "@/components/account-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useT } from "@/components/i18n-provider";
@@ -25,7 +26,7 @@ import { UsageMeter } from "@/components/usage-meter";
 import { instrumentSerif } from "@/lib/fonts";
 import { visibleNavItems, isActivePath } from "@/lib/nav-items";
 
-export function AppShell({ children, followupsEnabled }: { children: React.ReactNode; followupsEnabled: boolean }) {
+export function AppShell({ children, followupsEnabled, user }: { children: React.ReactNode; followupsEnabled: boolean; user?: string }) {
   const pathname = usePathname();
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
@@ -56,7 +57,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
       >
         {t("Skip to content")}
       </a>
-      <MobileNav followupsEnabled={followupsEnabled} />
+      <MobileNav followupsEnabled={followupsEnabled} user={user} />
       <div className="flex min-h-screen">
         <aside className={cn("sticky top-0 hidden print:hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-surface/30 p-4", !collapsed && "md:flex")}>
           <Link href="/" className="mb-8 flex items-center gap-2.5 px-1">
@@ -106,6 +107,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
           <WorkerPills />
 
           <div className="mt-auto space-y-3 pb-16 pt-4 md-tall:pb-40">
+            {user && <AccountMenu user={user} />}
             <UsageMeter />
             <ThemeToggle showLabel />
           </div>

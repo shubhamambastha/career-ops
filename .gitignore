@@ -322,3 +322,4 @@ buildlist-*.yml.progress.json
 
 # Multi-user gateway: accounts and per-user data roots (web/gateway.mjs)
 /users/
+.venv-jobspy/

@@ -101,16 +101,36 @@ function sessionUser(req) {
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const loginPage = (error = "") => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · career-ops</title><style>
-body{font-family:system-ui,sans-serif;background:#0b0b0c;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0}
-form{background:#161618;padding:2rem;border-radius:14px;width:min(320px,90vw);display:grid;gap:.75rem;border:1px solid #2a2a2e}
-h1{font-size:1.25rem;margin:0 0 .5rem}input,button{font:inherit;padding:.65rem .8rem;border-radius:8px;border:1px solid #333;background:#0f0f10;color:inherit}
-button{background:#eee;color:#111;border:0;cursor:pointer;font-weight:600}.err{color:#f87171;font-size:.9rem;margin:0}</style></head>
-<body><form method="post" action="/login"><h1>Sign in to career-ops</h1>${error ? `<p class="err">${esc(error)}</p>` : ""}
-<label>User<br><input name="user" autocomplete="username" autofocus required style="width:100%;box-sizing:border-box"></label>
-<label>Password<br><input name="password" type="password" autocomplete="current-password" required style="width:100%;box-sizing:border-box"></label>
-<button>Sign in</button></form></body></html>`;
+const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title} · career-ops</title><style>
+:root{--bg:#f7f6f3;--surface:#fff;--hover:#efeeea;--border:hsl(40 9% 86%);--fg:hsl(30 10% 11%);--muted:hsl(35 9% 34%);--err:#b91c1c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--surface:#161616;--hover:#232323;--border:#262626;--fg:#fafafa;--muted:#a1a1aa;--err:#f87171;color-scheme:dark}}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);display:grid;place-items:center;min-height:100vh;margin:0;padding:1.5rem}
+main{width:min(26rem,100%);display:grid;gap:1.25rem;justify-items:center;text-align:center}
+h1{font:400 2rem Georgia,serif;margin:0}ul{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:.6rem}
+.card{display:flex;align-items:center;gap:.9rem;padding:.8rem 1rem;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:inherit;text-decoration:none;text-align:left;overflow-wrap:anywhere}
+.card:hover{background:var(--hover)}.card small{margin-left:auto;color:var(--muted);white-space:nowrap}
+.av{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:50%;background:hsl(26 73% 51%);color:hsl(24 30% 12%);font-weight:600;text-transform:uppercase}
+form{width:100%;display:grid;gap:.8rem;text-align:left}label{display:grid;gap:.35rem;font-size:.9rem;color:var(--muted)}
+input,button{font:inherit;padding:.7rem .8rem;border-radius:8px;width:100%}input{border:1px solid var(--border);background:var(--surface);color:var(--fg)}
+button{background:hsl(26 73% 51%);color:hsl(24 30% 12%);border:0;cursor:pointer;font-weight:600}.err{color:var(--err);font-size:.9rem;margin:0}.link{color:var(--muted);font-size:.9rem}
+:focus-visible{outline:2px solid hsl(26 73% 51%);outline-offset:2px}</style></head><body><main>${body}</main></body></html>`;
+
+const avatar = (name) => `<span class="av" aria-hidden="true">${esc(name[0])}</span>`;
+
+// The profile already signed in goes straight back in; any other asks for its password.
+export const pickerPage = (names, current) =>
+  page("Choose a profile", `<h1>Who’s using career-ops?</h1><ul>${names
+    .map((n) => `<li><a class="card" href="${n === current ? "/" : `/login?user=${encodeURIComponent(n)}`}">${avatar(n)}<span>${esc(n)}</span>${n === current ? "<small>Signed in</small>" : ""}</a></li>`)
+    .join("")}</ul>${current ? '<a class="link" href="/logout">Log out</a>' : ""}`);
+
+export const passwordPage = (name, error = "") =>
+  page("Sign in", `${avatar(name)}<h1>${esc(name)}</h1><form method="post" action="/login">
+<input type="text" name="user" value="${esc(name)}" autocomplete="username" readonly hidden>
+<label>Password<input name="password" type="password" autocomplete="current-password" autofocus required></label>
+${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}<button>Sign in</button></form><a class="link" href="/login">Choose another profile</a>`);
+
+const HTML = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
 
 async function readForm(req) {
   let body = "";
@@ -165,7 +185,7 @@ function start() {
     const child = spawn(process.execPath, [join(webDir, "server.mjs"), "start", "-p", String(port)], {
       cwd: webDir,
       // Each instance binds loopback only; the gateway is the one door in.
-      env: { ...process.env, CAREER_OPS_ROOT: u.root, CAREER_OPS_WEB_ALLOWED_HOSTS: "" },
+      env: { ...process.env, CAREER_OPS_ROOT: u.root, CAREER_OPS_GATEWAY_USER: u.name, CAREER_OPS_WEB_ALLOWED_HOSTS: "" },
       stdio: ["ignore", "inherit", "inherit"],
       detached: true, // own process group, so stop() also reaches next under server.mjs
     });
@@ -190,9 +210,10 @@ function start() {
       const { user = "", password = "" } = await readForm(req);
       const u = loadUsers().find((x) => x.name === user.trim());
       if (!u || !ports.has(u.name) || !verifyPassword(password, u.passwordHash)) {
-        res.writeHead(401, { "content-type": "text/html" });
-        return void res.end(loginPage("Wrong user or password."));
+        res.writeHead(401, HTML);
+        return void res.end(passwordPage(user.trim() || "?", "Wrong password."));
       }
+      sessions.delete(parseCookies(req.headers.cookie)[COOKIE]); // switching ends the previous session
       const token = randomBytes(32).toString("hex");
       sessions.set(token, { name: u.name, expires: Date.now() + SESSION_MS });
       res.writeHead(303, {
@@ -202,10 +223,12 @@ function start() {
       return void res.end();
     }
     if (path === "/login") {
-      res.writeHead(200, { "content-type": "text/html" });
-      return void res.end(loginPage());
+      const wanted = new URL(req.url, "http://x").searchParams.get("user");
+      res.writeHead(200, HTML);
+      return void res.end(ports.has(wanted) ? passwordPage(wanted) : pickerPage([...ports.keys()], sessionUser(req)));
     }
     if (path === "/logout") {
+      if (!sameOrigin(req)) return void res.writeHead(403).end("cross-origin request refused");
       sessions.delete(parseCookies(req.headers.cookie)[COOKIE]);
       res.writeHead(303, { location: "/login", "set-cookie": `${COOKIE}=; Path=/; Max-Age=0` });
       return void res.end();
@@ -221,7 +244,7 @@ function start() {
 
   const host = process.env.GATEWAY_HOST || "127.0.0.1";
   const port = Number(process.env.GATEWAY_PORT || 3000);
-  server.listen(port, host, () => console.log(`career-ops gateway: http://${host === "0.0.0.0" ? "localhost" : host}:${port}  (sign out at /logout)`));
+  server.listen(port, host, () => console.log(`career-ops gateway: http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
