@@ -5,14 +5,14 @@
       "name": "career-ops",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "GATEWAY_PORT=4200",
+        "GATEWAY_PORT=4100",
         "npm",
         "--prefix",
         "web",
         "run",
         "gateway"
       ],
-      "port": 4200
+      "port": 4100
     },
     {
       "name": "career-ops-web",
@@ -24,9 +24,9 @@
         "dev",
         "--",
         "-p",
-        "4100"
+        "4110"
       ],
-      "port": 4100
+      "port": 4110
     }
   ]
 }
