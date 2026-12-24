@@ -1,7 +1,6 @@
 # Files this fork owns that upstream does not ship.
 # Format and rules: config/local-paths.example.txt
 .claude/launch.json
-.claude/skills/playwright-cli/
 HELPER.md
 config/ui-appearance.json
 job-radar/
