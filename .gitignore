@@ -326,3 +326,5 @@ buildlist-*.yml.progress.json
 
 # This fork commits its own path declarations, so CI can read them
 !config/local-paths.txt
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
