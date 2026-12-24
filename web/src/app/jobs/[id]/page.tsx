@@ -15,6 +15,7 @@ import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
 import { HeroGlow } from "@/components/hero-glow";
 import { Badge } from "@/components/ui/badge";
 import { CoverAnswers } from "@/components/jobs/cover-answers";
+import { GateReviewActions } from "@/components/jobs/gate-review-actions";
 import { JobResultActions } from "@/components/jobs/job-result-actions";
 import { useT } from "@/components/i18n-provider";
 
@@ -45,7 +46,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
             {job.status === "running" ? (
               <><Loader2 className="size-3 animate-spin text-brand-text" /> {t("working")}</>
             ) : gate || job.status === "gated" ? (
-              <><CirclePause className="size-3 text-amber-500" /> {t("needs review")}</>
+              <><CirclePause className="size-3 text-amber-500" /> {job.reviewed === "approved" ? t("Approved") : job.reviewed ? t("Skipped") : t("needs review")}</>
             ) : job.status === "done" ? (
               <><Check className="size-3 text-emerald-500" /> {t("done")}</>
             ) : (
@@ -72,9 +73,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
           <p className="mt-2 text-sm text-muted">
             {gate.legacy ? t("The saved output records an evaluation stop. The earlier run's process exit could not be verified; its technical details are kept below.") : t("No score or evaluation report was created. Your conditions were kept.")}
           </p>
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("co-assistant"))} className="mt-3 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover">
-            {t("Open assistant to review")}
-          </button>
+          <GateReviewActions key={job.id} job={job} gate={gate} />
           {gate.legacy && (
             <details className="mt-3 text-sm text-muted">
               <summary className="cursor-pointer font-medium">{t("Earlier run details")}</summary>

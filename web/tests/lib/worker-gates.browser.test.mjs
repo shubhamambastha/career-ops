@@ -96,7 +96,7 @@ test("intentional evaluation stops and old missing-report history need review wi
 
     await page.goto(origin.origin + "/jobs/legacy-location");
     await review.waitFor();
-    await review.getByRole("button", { name: "Open assistant to review", exact: true }).click();
+    await review.getByRole("button", { name: "Ask the assistant", exact: true }).click();
     const input = page.getByRole("textbox", { name: "Message to assistant", exact: true });
     await input.waitFor();
     assert.equal(savedRuns.length, 0, "opening review does not run an evaluation");
@@ -138,7 +138,7 @@ test("intentional evaluation stops and old missing-report history need review wi
     await review.waitFor();
     assert.match(await review.innerText(), /outside your allowed location/);
 
-    await review.getByRole("button", { name: "Open assistant to review", exact: true }).click();
+    await review.getByRole("button", { name: "Ask the assistant", exact: true }).click();
     const failed = await launch("fatal fixture", "https://example.com/new-fatal");
     assert.equal(failed.status, "error");
     assert.equal(failed.gate, undefined);

@@ -10,6 +10,7 @@ import { recordWorkerStreamFailure } from "@/lib/report/logbuf";
 import { isClearableJob } from "@/lib/job-gate.mjs";
 import { createJobsPersister, restoreStoredJobs, saveJobsAfterOpen } from "@/lib/jobs-persist.mjs";
 import type { EVALUATION_GATE_REASONS } from "@/lib/evaluation-gate.mjs";
+import type { GateApproval } from "@/lib/gate-approval.mjs";
 import { createRunSlots, DEFAULT_MAX_PARALLEL_RUNS, MAX_PARALLEL_RUNS_KEY, parseMaxParallelRuns } from "@/lib/run-slots.mjs";
 
 export type JobStep = { kind: "tool" | "status"; label: string; ts: number };
@@ -31,6 +32,8 @@ export type Job = {
   batchId?: string; // groups jobs fired together (e.g. "evaluate all Anthropic")
   status: "running" | "done" | "error" | "gated";
   gate?: JobGate;
+  gateApprovals?: GateApproval[]; // stops the user already approved for this posting
+  reviewed?: "approved" | "rejected"; // the user's decision on a stopped evaluation
   steps: JobStep[];
   text: string;
   result?: JobResult;
@@ -40,13 +43,14 @@ export type Job = {
   endedAt?: number;
 };
 
-type StartOpts = { title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string; brief?: Record<string, string>; evaluationSections?: string[] };
+type StartOpts = { title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string; brief?: Record<string, string>; evaluationSections?: string[]; gateApprovals?: GateApproval[] };
 
 type Ctx = {
   jobs: Job[];
   ready: boolean;
   startJob: (opts: StartOpts) => string | null;
   removeJob: (id: string) => void;
+  markReviewed: (id: string, decision: "approved" | "rejected") => void;
   clearFinished: () => void;
 };
 
@@ -158,6 +162,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
         evaluationSections: opts.evaluationSections ? [...opts.evaluationSections] : undefined,
         brief: opts.brief ? { ...opts.brief } : undefined,
         batchId: opts.batchId,
+        gateApprovals: opts.gateApprovals,
         status: "running",
         steps: [{ kind: "status", label: "Starting…", ts: Date.now() }],
         text: "",
@@ -255,7 +260,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
             const res = await fetch("/api/run", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId, brief: opts.brief, evaluationSections: opts.evaluationSections }),
+              body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId, brief: opts.brief, evaluationSections: opts.evaluationSections, gateApprovals: opts.gateApprovals }),
             });
             if (!res.ok || !res.body) {
               const e = await res.json().catch(() => ({}));
@@ -310,11 +315,12 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
     removed.current.add(id);
     setJobs((js) => js.filter((j) => j.id !== id));
   }, []);
+  const markReviewed = useCallback((id: string, decision: "approved" | "rejected") => patch(id, (j) => ({ ...j, reviewed: decision })), [patch]);
   const clearFinished = useCallback(() => setJobs((js) => js.filter((j) => !isClearableJob(j))), []);
 
   // A new object only when the list or an action changes, not on every render
   // of this provider (the screen-reader announcement re-renders it too).
-  const value = useMemo(() => ({ jobs, ready, startJob, removeJob, clearFinished }), [jobs, ready, startJob, removeJob, clearFinished]);
+  const value = useMemo(() => ({ jobs, ready, startJob, removeJob, markReviewed, clearFinished }), [jobs, ready, startJob, removeJob, markReviewed, clearFinished]);
 
   return (
     <JobsContext.Provider value={value}>

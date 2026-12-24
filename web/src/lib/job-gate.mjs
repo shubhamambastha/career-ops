@@ -37,10 +37,12 @@ export function evaluationGateForJob(job) {
 /** The presentation label never asserts that an unscored gate saved a report. */
 export function jobStateLabel(job) {
   if (evaluationNeedsReview(job)) return "Needs review";
+  if (job?.reviewed) return job.reviewed === "approved" ? "Approved" : "Skipped";
   return job?.status === "done" ? "Completed" : job?.status === "error" ? "Failed" : "Running";
 }
 
 export function evaluationNeedsReview(job) {
+  if (job?.reviewed) return false; // the user already decided
   return job?.status === "gated" || Boolean(evaluationGateForJob(job));
 }
 
@@ -50,7 +52,7 @@ export function jobOutputForDisplay(job) {
   return stripEvaluationGate(text);
 }
 
-/** Clear finished removes completed and failed workers, never a running one or a "Needs review" stop whose reason is stored nowhere else. */
+/** Clear finished removes completed, failed and already reviewed workers, never a running one or a "Needs review" stop whose reason is stored nowhere else. */
 export function isClearableJob(job) {
-  return job.status !== "running" && job.status !== "gated" && !evaluationGateForJob(job);
+  return job.status !== "running" && !evaluationNeedsReview(job);
 }

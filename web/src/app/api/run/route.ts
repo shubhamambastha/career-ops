@@ -19,6 +19,7 @@ import { saveBuiltCv } from "@/lib/pdf-run-save.mjs";
 import { createCvEnvelopeFilter } from "@/lib/cv-envelope.mjs";
 import { createReportEnvelopeFilter } from "@/lib/report-envelope.mjs";
 import { persistEvaluation, evaluateRunOutcome, evaluationOutcomeEvent } from "@/lib/report-persist.mjs";
+import { parseGateApprovals } from "@/lib/gate-approval.mjs";
 import { buildPrompt, isShellSafeCompanyName } from "@/lib/run-prompts.mjs";
 import { isTruncatedJd, prefetchJd } from "@/lib/jd-prefetch.mjs";
 import { isLocalInput, isWorkerReadLocalCapture, readLocalJd } from "@/lib/jd-local.mjs";
@@ -47,11 +48,14 @@ export const maxDuration = 800; // a real oferta evaluation / pdf-mode CV tailor
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; ats?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
+  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; gateApprovals?: unknown; ats?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
   if (!body) return new Response(JSON.stringify({ error: "bad json" }), { status: 400 });
   const { kind = "evaluate", input, cliId: requestedCliId, brief } = body;
   const evaluation = kind === "evaluate" ? parseEvaluationOptions(body.evaluationSections) : undefined;
   if (evaluation && !evaluation.ok) return Response.json({ error: evaluation.error }, { status: 400 });
+  // The user's "evaluate anyway" on an earlier stop. It only ever reaches the evaluate prompt.
+  const approval = parseGateApprovals(kind === "evaluate" ? body.gateApprovals : undefined);
+  if (!approval.ok) return Response.json({ error: approval.error }, { status: 400 });
   // "mode" runs any other career-ops mode draft-only; its {mode, text, report} rides in `brief`.
   const modeRequest = kind === "mode" ? parseModeRequest(brief) : undefined;
   if (modeRequest && !modeRequest.ok) return Response.json({ error: modeRequest.error }, { status: 400 });
@@ -300,6 +304,7 @@ export async function POST(req: Request) {
       prefetchedJd,
       closedEvidence,
       localJd: localJd?.ok ? { reference: localJd.reference, text: localJd.text } : null,
+      gateApprovals: approval.approvals,
     });
 
     const isClaude = cliId === "claude";
