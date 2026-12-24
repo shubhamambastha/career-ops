@@ -14,7 +14,7 @@ git fetch upstream --tags
 
 new=$(git rev-list --count HEAD..upstream/main)
 echo "$new new upstream commit(s) on $(git branch --show-current):"
-git log --oneline --no-merges HEAD..upstream/main | head -50
+git log -50 --oneline --no-merges HEAD..upstream/main
 [ "$new" -gt 50 ] && echo "... and $((new - 50)) more"
 [ "$new" -eq 0 ] || [ "${1:-}" = "--dry" ] && exit 0
 
